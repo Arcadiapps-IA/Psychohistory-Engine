@@ -1,5 +1,3 @@
-"
-
 # Psychohistory Engine
 
 > *"Psychohistory was the branch of mathematics that dealt with the reactions of human conglomerates to fixed social and economic stimuli."*
