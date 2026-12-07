@@ -12,6 +12,7 @@ const MODEL_ES = {
   recent: "Media reciente (referencia)",
   trend: "Tendencia lineal",
   cycles: "Ciclos + tendencia",
+  quantum: "Kernel cuántico + tendencia (simulado)",
   shuffled: "Control desordenado",
 };
 // Drawn in this order, so the forecast stays on top of what really happened.

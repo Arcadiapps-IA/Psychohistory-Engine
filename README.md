@@ -107,6 +107,16 @@ uvicorn api.main:app --reload --port 8000   # open http://localhost:8000
 
 Deployment to Firebase Hosting + Cloud Run: see [DEPLOY.md](DEPLOY.md).
 
+### Quantum contender
+
+The backtest also runs a `quantum` model: the same classical trend, plus a
+quantum-kernel ridge regression for the periodic part (one qubit per detected
+cycle, RY re-uploading layers with a CNOT ring, fidelity kernel), simulated
+exactly in `psychohistory/quantum_forecast.py`. On the synthetic corpus it
+finds the planted cycles but is still behind the classical `cycles` model
+(+6 to +9% vs +10 to +12% over the reference, depending on the horizon).
+Running it on IBM Quantum hardware is the next step.
+
 > `engine.predict()` (QAOA trajectories and Seldon crises) is still experimental:
 > its trajectories are not yet derived from the Corpus. Quantum models will be
 > added as alternatives that must beat the classical ones in the same backtest.
