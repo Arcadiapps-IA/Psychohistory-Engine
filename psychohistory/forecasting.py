@@ -17,6 +17,9 @@ Models
 ``cycles``    Linear trend + the dominant cycles detected in a periodogram.
               The number of cycles per category is chosen on held-out data,
               so it falls back to the trend when the cycles do not generalise.
+``quantum``   Linear trend + a quantum-kernel model of the periodic part
+              (see ``quantum_forecast``), simulated exactly.  It competes on
+              the same folds as everything else.
 ``shuffled``  Control: the ``cycles`` model trained on a time-shuffled copy of
               the series.  Shuffling destroys any temporal structure, so it
               should never clearly beat ``mean``; if it does, the evaluation is
@@ -34,7 +37,7 @@ from psychohistory.enums import EventCategory
 from psychohistory.models import HistoricalEvent
 
 CATEGORIES: list[EventCategory] = list(EventCategory)
-MODEL_NAMES = ("mean", "recent", "trend", "cycles", "shuffled")
+MODEL_NAMES = ("mean", "recent", "trend", "cycles", "quantum", "shuffled")
 REFERENCE_MODELS = ("mean", "recent")
 MIN_IMPROVEMENT = 0.95  # a cycle must cut validation error by at least 5%
 MIN_VARIANCE_EXPLAINED = 0.10  # cycles weaker than this are not reported
@@ -240,6 +243,10 @@ def forecast_counts(
             out[:, j] = y[-mean_window:].mean() if len(y) else 0.0
         elif model == "trend":
             out[:, j] = _fit_predict(y, [], horizon_bins)
+        elif model == "quantum":
+            from psychohistory.quantum_forecast import quantum_forecast  # noqa: PLC0415
+
+            out[:, j], _ = quantum_forecast(y, horizon_bins, _candidate_periods(y, max_cycles))
         else:
             if model == "shuffled":
                 y = rng.permutation(y)
