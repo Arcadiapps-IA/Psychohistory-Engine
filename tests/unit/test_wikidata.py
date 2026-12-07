@@ -83,9 +83,11 @@ def test_api_wikidata_dataset_uses_cache(monkeypatch):
 
     monkeypatch.setattr(main.wikidata, "fetch_events", fake_fetch)
     main._wikidata_cache.clear()
+    main.app.dependency_overrides[main.current_user] = lambda: main.User("u", "a@b.c", None, None, True)
     client = TestClient(main.app)
     for _ in range(2):
         r = client.post("/api/analyze", json={"dataset": "wikidata", "horizon_years": 10, "bin_years": 5})
         assert r.status_code == 200, r.text
         assert r.json()["result"]["source"]["source"] == "wikidata"
     assert len(calls) == 1
+    main.app.dependency_overrides.clear()

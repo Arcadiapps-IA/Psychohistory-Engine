@@ -4,74 +4,53 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Psychohistory Engine</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
+  <!-- Firebase Hosting reserved URLs: SDK + this project's config. Absent locally (dev mode). -->
+  <script src="/__/firebase/10.12.2/firebase-app-compat.js"></script>
+  <script src="/__/firebase/10.12.2/firebase-auth-compat.js"></script>
+  <script src="/__/firebase/init.js"></script>
 </head>
 <body>
 <div class="viz-root">
-  <header>
-    <h1>Psychohistory Engine</h1>
-    <p class="sub">Busca ciclos y tendencias en eventos históricos, los proyecta hacia delante y mide si de verdad predicen mejor que una referencia simple.</p>
-  </header>
-
-  <form id="form" class="card">
-    <div class="row">
-      <label>Datos
-        <select id="dataset"></select>
-      </label>
-      <label id="upload-label" hidden>Archivo JSON
-        <input type="file" id="file" accept=".json,application/json">
-      </label>
-      <label>Horizonte (años)
-        <input type="number" id="horizon" value="20" min="1" max="200">
-      </label>
-      <label>Años por intervalo
-        <input type="number" id="bin" value="1" min="1" max="50">
-      </label>
-      <label>Ocultar datos después de
-        <input type="number" id="until" placeholder="opcional, p. ej. 1950">
-      </label>
-      <button type="submit" id="run">Analizar</button>
-    </div>
-    <p id="dataset-desc" class="hint"></p>
-    <p id="status" class="hint" role="status"></p>
-  </form>
-
-  <section id="results" hidden>
-    <div class="grid2">
-      <div class="card tile">
-        <div class="tile-label">Mejora frente a la referencia</div>
-        <div class="tile-value" id="skill-value">–</div>
-        <div class="tile-note" id="verdict"></div>
+  <div id="login" class="login" hidden>
+    <div class="login-card">
+      <div class="brand brand-dark">
+        <svg width="36" height="36" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="12" fill="none" stroke="#1d6fd1" stroke-width="2"></circle><path d="M4 18 C 9 8, 14 22, 24 10" fill="none" stroke="#e8661f" stroke-width="2"></path></svg>
+        <span>Psychohistory Engine</span>
       </div>
-      <div class="card">
-        <h2>Mejora por categoría</h2>
-        <p class="hint">Error del modelo de ciclos frente a la mejor referencia, en el backtest. Positivo es mejor.</p>
-        <div id="skill-bars"></div>
+      <h1>Busca ciclos en la historia y comprueba si predicen</h1>
+      <p class="muted">El motor aprende ciclos y tendencias de eventos históricos, predice los años siguientes y mide si acierta mejor que una referencia simple.</p>
+      <button type="button" id="google-login" class="btn btn-primary btn-lg">Entrar con Google</button>
+      <p class="hint">Cada cuenta puede hacer un análisis gratuito.</p>
+      <p id="login-error" class="error" role="alert"></p>
+    </div>
+  </div>
+
+  <div id="app" class="shell" hidden>
+    <nav class="side" aria-label="Principal">
+      <div class="brand">
+        <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="12" fill="none" stroke="#5aa2f0" stroke-width="2"></circle><path d="M4 18 C 9 8, 14 22, 24 10" fill="none" stroke="#f47230" stroke-width="2"></path></svg>
+        <span>Psychohistory<br>Engine</span>
       </div>
-    </div>
-
-    <div class="card">
-      <h2>Ciclos detectados</h2>
-      <div id="cycles"></div>
-    </div>
-
-    <div class="card">
-      <h2>Eventos por categoría: historia y pronóstico</h2>
-      <div class="legend" id="legend"></div>
-      <div id="multiples" class="multiples"></div>
-    </div>
-
-    <div class="card">
-      <h2>Comparación de modelos</h2>
-      <p class="hint" id="bt-desc"></p>
-      <div id="models"></div>
-    </div>
-  </section>
-
-  <section class="card">
-    <h2>Análisis recientes</h2>
-    <ul id="recent" class="recent"></ul>
-  </section>
+      <div class="nav-links">
+        <a href="#/nuevo" data-nav="nuevo">Nuevo análisis</a>
+        <a href="#/resultados" data-nav="resultados">Resultados</a>
+        <a href="#/biblioteca" data-nav="biblioteca">Biblioteca</a>
+        <a href="#/cuantico" data-nav="cuantico">Laboratorio cuántico</a>
+        <a href="#/usuarios" data-nav="usuarios" id="nav-users" hidden>Usuarios</a>
+      </div>
+      <div class="side-foot">
+        <div class="who">
+          <img id="me-pic" alt="" width="32" height="32" referrerpolicy="no-referrer" hidden>
+          <div><div id="me-name"></div><div id="me-quota" class="side-muted"></div></div>
+        </div>
+        <button type="button" id="logout" class="btn-link">Cerrar sesión</button>
+      </div>
+    </nav>
+    <main id="view" class="content" tabindex="-1"></main>
+  </div>
   <div id="tooltip" class="tooltip" hidden></div>
 </div>
 <script src="app.js"></script>
