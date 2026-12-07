@@ -166,7 +166,7 @@ It is not possible to simultaneously know with arbitrary precision the **state**
 
 ```bash
 # Clone the repository
-git clone https://github.com/tu-usuario/psychohistory-engine.git
+git clone https://github.com/Arcadiapps-IA/Psychohistory-Engine.git
 cd psychohistory-engine
 
 # Create virtual environment
@@ -174,7 +174,7 @@ python -m venv .venv
 source .venv/bin/activate  # Linux/macOS
 .venv\Scripts\activate     # Windows
 
-# Install dependencies
+# Install the core (classical NumPy fallback, no quantum libraries)
 pip install -e .
 
 # Install development dependencies
@@ -184,17 +184,14 @@ pip install -e ".[dev]"
 ### Optional dependencies
 
 ```bash
-# For real quantum backend (PennyLane)
-pip install pennylane>=0.38
+# Quantum backends: PennyLane + Qiskit (simulators and IBM Quantum hardware)
+pip install -e ".[quantum]"
 
-# For IBM Quantum hardware (Qiskit)
-pip install qiskit>=1.0 qiskit-aer pennylane-qiskit
+# External sources: Wikipedia and Archive.org
+pip install -e ".[connectors]"
 
-# For extraction from Archive.org
-pip install internetarchive
-
-# For extraction from Wikipedia
-pip install requests
+# Everything
+pip install -e ".[quantum,connectors,dev]"
 ```
 
 > The system works without any of these optional dependencies using classical NumPy fallback.
@@ -625,7 +622,7 @@ No es posible conocer simultáneamente con precisión arbitraria el **estado** d
 
 ```bash
 # Clonar el repositorio
-git clone https://github.com/tu-usuario/psychohistory-engine.git
+git clone https://github.com/Arcadiapps-IA/Psychohistory-Engine.git
 cd psychohistory-engine
 
 # Crear entorno virtual
