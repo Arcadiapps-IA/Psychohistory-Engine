@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Psychohistory Engine</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="viz-root">
+  <header>
+    <h1>Psychohistory Engine</h1>
+    <p class="sub">Busca ciclos y tendencias en eventos históricos, los proyecta hacia delante y mide si de verdad predicen mejor que una referencia simple.</p>
+  </header>
+
+  <form id="form" class="card">
+    <div class="row">
+      <label>Datos
+        <select id="dataset"></select>
+      </label>
+      <label id="upload-label" hidden>Archivo JSON
+        <input type="file" id="file" accept=".json,application/json">
+      </label>
+      <label>Horizonte (años)
+        <input type="number" id="horizon" value="20" min="1" max="200">
+      </label>
+      <label>Años por intervalo
+        <input type="number" id="bin" value="1" min="1" max="50">
+      </label>
+      <label>Ocultar datos después de
+        <input type="number" id="until" placeholder="opcional, p. ej. 1950">
+      </label>
+      <button type="submit" id="run">Analizar</button>
+    </div>
+    <p id="dataset-desc" class="hint"></p>
+    <p id="status" class="hint" role="status"></p>
+  </form>
+
+  <section id="results" hidden>
+    <div class="grid2">
+      <div class="card tile">
+        <div class="tile-label">Mejora frente a la referencia</div>
+        <div class="tile-value" id="skill-value">–</div>
+        <div class="tile-note" id="verdict"></div>
+      </div>
+      <div class="card">
+        <h2>Mejora por categoría</h2>
+        <p class="hint">Error del modelo de ciclos frente a la mejor referencia, en el backtest. Positivo es mejor.</p>
+        <div id="skill-bars"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Ciclos detectados</h2>
+      <div id="cycles"></div>
+    </div>
+
+    <div class="card">
+      <h2>Eventos por categoría: historia y pronóstico</h2>
+      <div class="legend" id="legend"></div>
+      <div id="multiples" class="multiples"></div>
+    </div>
+
+    <div class="card">
+      <h2>Comparación de modelos</h2>
+      <p class="hint" id="bt-desc"></p>
+      <div id="models"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Análisis recientes</h2>
+    <ul id="recent" class="recent"></ul>
+  </section>
+  <div id="tooltip" class="tooltip" hidden></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
