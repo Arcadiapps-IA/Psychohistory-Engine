@@ -46,6 +46,9 @@ dev = [
     "hypothesis>=6.0",
 ]
 
+[project.scripts]
+psychohistory = "psychohistory.cli:main"
+
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["psychohistory*"]
