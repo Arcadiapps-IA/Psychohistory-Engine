@@ -26,7 +26,7 @@ firebase login
 ```bash
 # 1. Backend en Cloud Run (construye la imagen con el Dockerfile)
 gcloud run deploy psychohistory-api --source . --region europe-west1 \
-  --allow-unauthenticated --memory 1Gi --cpu 1 --max-instances 3
+  --allow-unauthenticated --memory 1Gi --cpu 1 --max-instances 3 --timeout 900
 
 # 2. Web estática + reglas de Firestore
 firebase deploy --only hosting,firestore:rules

@@ -23,7 +23,11 @@ from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+import threading
+import time
+
 from psychohistory.datasets import synthetic_events
+from psychohistory.sources import wikidata
 from psychohistory.engine import PsychohistoryEngine
 from psychohistory.forecasting import MODEL_NAMES
 
@@ -31,12 +35,50 @@ from api.store import get_store
 
 app = FastAPI(title="Psychohistory Engine API", version="0.2.0")
 
+WIKIDATA_TTL_SECONDS = 24 * 3600
+_wikidata_cache: dict[str, tuple[float, wikidata.WikidataDownload]] = {}
+_wikidata_lock = threading.Lock()
+
+
+def _load_synthetic() -> tuple[list[dict], dict]:
+    return synthetic_events(), {"source": "synthetic"}
+
+
+def _load_wikidata() -> tuple[list[dict], dict]:
+    """Real events from Wikidata, 1500-2020, cached for a day per instance."""
+    with _wikidata_lock:  # one download at a time; others wait for the cache
+        hit = _wikidata_cache.get("default")
+        if hit is None or time.time() - hit[0] > WIKIDATA_TTL_SECONDS:
+            dl = wikidata.fetch_events(1500, 2020)
+            if not dl.events:
+                raise HTTPException(502, "Wikidata no devolvió eventos; prueba más tarde.")
+            hit = (time.time(), dl)
+            _wikidata_cache["default"] = hit
+    fetched_at, dl = hit
+    meta = {
+        "source": "wikidata",
+        "fetched_at": datetime.fromtimestamp(fetched_at, timezone.utc).isoformat(),
+        "rows_by_class": {
+            f"{cls} ({wikidata.CLASSES[cls]})": n for cls, n in dl.rows_by_class.items()
+        },
+        "failed_classes": list(dl.failed_classes),
+    }
+    return dl.events, meta
+
+
 DATASETS = {
     "synthetic": {
         "name": "Sintético con ciclos conocidos",
         "description": "Militar cada 50 años, económico cada 11, político con tendencia; "
                        "social, cultural y natural son ruido. Sirve para comprobar el motor.",
-        "loader": synthetic_events,
+        "loader": _load_synthetic,
+    },
+    "wikidata": {
+        "name": "Wikidata: eventos reales 1500–2020",
+        "description": "Guerras, batallas, revoluciones, golpes de Estado, tratados, revueltas, "
+                       "huelgas, crisis económicas, hambrunas, terremotos y epidemias de Wikidata. "
+                       "La primera carga tarda uno o dos minutos. Mejor con intervalos de 5 años.",
+        "loader": _load_wikidata,
     },
 }
 
@@ -59,9 +101,9 @@ def _run(req: AnalyzeRequest) -> dict:
     if req.dataset:
         if req.dataset not in DATASETS:
             raise HTTPException(404, f"Unknown dataset {req.dataset!r}")
-        events = DATASETS[req.dataset]["loader"]()
+        events, source = DATASETS[req.dataset]["loader"]()
     elif req.events:
-        events = req.events
+        events, source = req.events, {"source": "upload"}
     else:
         raise HTTPException(422, "Provide either 'dataset' or 'events'.")
     if len(events) > MAX_EVENTS:
@@ -75,6 +117,7 @@ def _run(req: AnalyzeRequest) -> dict:
     result: dict = {
         "ingested": ingest.accepted,
         "rejected": ingest.rejected,
+        "source": source,
     }
     try:
         bt = engine.backtest(horizon_years=req.horizon_years, bin_years=req.bin_years)
