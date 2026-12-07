@@ -98,6 +98,15 @@ print(result.skill, result.verdict())
 forecast = engine.forecast(horizon_years=30, train_until_year=1990)
 ```
 
+Web app (local):
+
+```bash
+pip install -e ".[web]"
+uvicorn api.main:app --reload --port 8000   # open http://localhost:8000
+```
+
+Deployment to Firebase Hosting + Cloud Run: see [DEPLOY.md](DEPLOY.md).
+
 > `engine.predict()` (QAOA trajectories and Seldon crises) is still experimental:
 > its trajectories are not yet derived from the Corpus. Quantum models will be
 > added as alternatives that must beat the classical ones in the same backtest.

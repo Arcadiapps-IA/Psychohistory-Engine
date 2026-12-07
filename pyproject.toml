@@ -40,7 +40,13 @@ connectors = [
     "wikipedia-api",
     "internetarchive",
 ]
+web = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "google-cloud-firestore>=2.16",
+]
 dev = [
+    "httpx",
     "pytest>=7.0",
     "pytest-cov",
     "hypothesis>=6.0",
@@ -51,7 +57,7 @@ psychohistory = "psychohistory.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["psychohistory*"]
+include = ["psychohistory*", "api*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

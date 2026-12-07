@@ -1,0 +1,10 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Only the Cloud Run backend (service account) reads and writes analyses.
+    // Browsers go through /api, never directly to Firestore.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
