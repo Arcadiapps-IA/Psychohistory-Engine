@@ -7,9 +7,13 @@ Endpoints
 ---------
 GET  /api/health
 GET  /api/datasets                 built-in datasets
-POST /api/analyze                  run backtest + forecast, store the result
-GET  /api/analyses                 recent analyses
-GET  /api/analyses/{analysis_id}   one stored analysis
+GET  /api/me                       signed-in user; records the visit       (auth)
+POST /api/analyze                  run backtest + forecast, store it       (auth, quota)
+GET  /api/analyses                 your analyses (admins: everyone's)      (auth)
+GET  /api/analyses/{analysis_id}   one analysis you own (admins: any)      (auth)
+GET  /api/admin/users              who has signed in                       (admin)
+
+Everyone but ``ADMIN_EMAILS`` gets ``FREE_ANALYSES`` analyses (default 1).
 """
 
 from __future__ import annotations
@@ -19,7 +23,7 @@ from pathlib import Path
 from dataclasses import asdict
 from datetime import datetime, timezone
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -31,6 +35,7 @@ from psychohistory.sources import wikidata
 from psychohistory.engine import PsychohistoryEngine
 from psychohistory.forecasting import MODEL_NAMES
 
+from api.auth import User, current_user, free_analyses
 from api.store import get_store
 
 app = FastAPI(title="Psychohistory Engine API", version="0.2.0")
@@ -127,6 +132,7 @@ def _run(req: AnalyzeRequest) -> dict:
             "mae": bt.mae,
             "skill": bt.skill,
             "skill_by_category": bt.skill_by_category("cycles"),
+            "mae_by_category": bt.mae_by_category["cycles"],
             "leakage": bt.leakage,
             "verdict": bt.verdict(),
         }
@@ -172,31 +178,62 @@ def datasets() -> list[dict]:
     ]
 
 
+def _quota(user: User, doc: dict | None) -> dict:
+    used = (doc or {}).get("analyses", 0)
+    limit = None if user.is_admin else free_analyses()
+    return {"used": used, "limit": limit,
+            "remaining": None if limit is None else max(0, limit - used)}
+
+
+@app.get("/api/me")
+def me(user: User = Depends(current_user)) -> dict:
+    doc = get_store().touch_user(user)
+    return {"email": user.email, "name": user.name, "picture": user.picture,
+            "is_admin": user.is_admin, "quota": _quota(user, doc)}
+
+
 @app.post("/api/analyze")
-def analyze(req: AnalyzeRequest) -> dict:
+def analyze(req: AnalyzeRequest, user: User = Depends(current_user)) -> dict:
+    store = get_store()
+    doc = store.get_user(user.uid) or store.touch_user(user)
+    quota = _quota(user, doc)
+    if quota["remaining"] == 0:
+        raise HTTPException(
+            403, f"Has usado tu análisis gratuito ({quota['used']} de {quota['limit']}).")
     result = _run(req)
     analysis = {
         "id": uuid.uuid4().hex,
+        "owner_uid": user.uid,
+        "owner_email": user.email,
         "title": req.title or (DATASETS[req.dataset]["name"] if req.dataset else "Eventos subidos"),
         "created_at": datetime.now(timezone.utc).isoformat(),
         "params": req.model_dump(exclude={"events"}),
         "result": result,
     }
-    get_store().save(analysis)
+    store.save(analysis)
+    store.count_analysis(user.uid)
     return analysis
 
 
 @app.get("/api/analyses")
-def list_analyses(limit: int = 20) -> list[dict]:
-    return get_store().recent(min(max(limit, 1), 100))
+def list_analyses(limit: int = 20, user: User = Depends(current_user)) -> list[dict]:
+    owner = None if user.is_admin else user.uid
+    return get_store().recent(min(max(limit, 1), 100), owner_uid=owner)
 
 
 @app.get("/api/analyses/{analysis_id}")
-def get_analysis(analysis_id: str) -> dict:
+def get_analysis(analysis_id: str, user: User = Depends(current_user)) -> dict:
     analysis = get_store().get(analysis_id)
-    if analysis is None:
+    if analysis is None or (not user.is_admin and analysis.get("owner_uid") != user.uid):
         raise HTTPException(404, "Analysis not found")
     return analysis
+
+
+@app.get("/api/admin/users")
+def admin_users(user: User = Depends(current_user)) -> list[dict]:
+    if not user.is_admin:
+        raise HTTPException(403, "Solo para administradores.")
+    return get_store().list_users()
 
 
 # Local development: serve the web app from the same process (Firebase Hosting

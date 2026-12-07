@@ -102,7 +102,7 @@ Web app (local):
 
 ```bash
 pip install -e ".[web]"
-uvicorn api.main:app --reload --port 8000   # open http://localhost:8000
+AUTH_DISABLED=1 uvicorn api.main:app --reload --port 8000   # open http://localhost:8000
 ```
 
 Deployment to Firebase Hosting + Cloud Run: see [DEPLOY.md](DEPLOY.md).

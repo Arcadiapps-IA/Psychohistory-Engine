@@ -35,12 +35,28 @@ firebase deploy --only hosting,firestore:rules
 La cuenta de servicio por defecto de Cloud Run ya tiene permiso para escribir en
 Firestore del mismo proyecto.
 
+## Login con Google y límite de análisis
+
+1. Firebase console > Authentication > Comenzar > Método de acceso > **Google** > Habilitar.
+2. Al desplegar el backend, indica quién no tiene límite (el email no se guarda en el repo):
+
+```bash
+gcloud run deploy psychohistory-api --source . --region europe-west1 \
+  --allow-unauthenticated --memory 1Gi --cpu 1 --max-instances 3 --timeout 900 \
+  --update-env-vars ADMIN_EMAILS=tu-email@gmail.com
+```
+
+Las variables de entorno se conservan en los siguientes despliegues. Opcional:
+`FREE_ANALYSES` (análisis por usuario, por defecto 1). Los usuarios se registran
+en Firestore, colección `users` (primera y última visita, visitas, análisis), y
+el administrador los ve en la pantalla **Usuarios**.
+
 ## Desarrollo local
 
 ```bash
 pip install -e ".[web,dev]"
-uvicorn api.main:app --reload --port 8000
-# abre http://localhost:8000  (los análisis se guardan en memoria)
+AUTH_DISABLED=1 uvicorn api.main:app --reload --port 8000
+# abre http://localhost:8000  (sin login, como administrador; datos en memoria)
 ```
 
 ## Despliegue automático desde GitHub
