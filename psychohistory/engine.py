@@ -22,8 +22,11 @@ from typing import TYPE_CHECKING
 
 from psychohistory.connectors.base import DataConnector, SearchQuery
 from psychohistory.event_ingester import BatchIngestionReport, EventIngester
+from psychohistory.exceptions import InvalidHorizonError
 from psychohistory.explainability import ExplainabilityReporter, ExplanabilityReport
 from psychohistory.extraction_pipeline import ExtractionPipeline, ExtractionReport
+from psychohistory import forecasting
+from psychohistory.forecasting import BacktestResult, Cycle
 from psychohistory.intervention_detector import InterventionDetector
 from psychohistory.models import (
     HistoricalEvent,
@@ -63,6 +66,21 @@ class PredictionResult:
     trajectories: list[Trajectory]
     intervention_points: list[list[InterventionPoint]]  # one list per trajectory
     uncertainty_bounds: list[UncertaintyBound]
+    generated_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+@dataclass
+class ForecastResult:
+    """Data-driven forecast of event counts per category."""
+
+    model: str
+    bin_years: int
+    history_start_year: int
+    forecast_start_year: int
+    categories: list[str]
+    history: list[list[float]]   # one row per historical bin
+    forecast: list[list[float]]  # one row per future bin
+    cycles: list[Cycle]
     generated_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
 
@@ -153,7 +171,11 @@ class PsychohistoryEngine:
         params: PredictionParams | None = None,
     ) -> PredictionResult:
         """
-        Generate probabilistic trajectory predictions.
+        Generate probabilistic trajectory predictions (experimental).
+
+        The trajectories come from the quantum/QAOA module and are not yet
+        derived from the Corpus.  For data-driven, backtested predictions use
+        :meth:`forecast` and :meth:`backtest`.
 
         Parameters
         ----------
@@ -216,6 +238,65 @@ class PsychohistoryEngine:
             intervention_points=all_intervention_points,
             uncertainty_bounds=uncertainty_bounds,
             generated_at=datetime.now(timezone.utc),
+        )
+
+    # ------------------------------------------------------------------
+    # Forecasting and backtesting (measurable core)
+    # ------------------------------------------------------------------
+
+    def _series(self, bin_years: int, end_year: int | None = None):
+        events = self._repository.query(CorpusQuery())
+        if end_year is not None:
+            events = [e for e in events if e.date.year <= end_year]
+        return forecasting.build_series(events, bin_years=bin_years, end_year=end_year)
+
+    def forecast(
+        self,
+        horizon_years: int,
+        bin_years: int = 1,
+        model: str = "cycles",
+        train_until_year: int | None = None,
+    ) -> ForecastResult:
+        """
+        Forecast event counts per category from the cycles and trends in the Corpus.
+
+        ``train_until_year`` hides every event after that year, so the forecast
+        can be compared with what actually happened.
+        """
+        if not (1 <= horizon_years <= 1000):
+            raise InvalidHorizonError(f"horizon_years={horizon_years} is outside [1, 1000].")
+        series = self._series(bin_years, train_until_year)
+        horizon_bins = max(1, -(-horizon_years // bin_years))
+        pred = forecasting.forecast_counts(series, horizon_bins, model=model, seed=self._seed)
+        return ForecastResult(
+            model=model,
+            bin_years=bin_years,
+            history_start_year=series.start_year,
+            forecast_start_year=series.bin_start_year(series.n_bins),
+            categories=[c.value for c in series.categories],
+            history=series.counts.tolist(),
+            forecast=pred.tolist(),
+            cycles=forecasting.detect_cycles(series),
+        )
+
+    def backtest(
+        self,
+        horizon_years: int = 20,
+        bin_years: int = 1,
+        n_folds: int = 5,
+        min_train_years: int = 60,
+    ) -> BacktestResult:
+        """
+        Measure how well the engine predicts the past it was not shown,
+        against simple reference models and a shuffled control.
+        """
+        series = self._series(bin_years)
+        return forecasting.backtest(
+            series,
+            horizon_bins=max(1, -(-horizon_years // bin_years)),
+            n_folds=n_folds,
+            min_train_bins=max(8, min_train_years // bin_years),
+            seed=self._seed,
         )
 
     # ------------------------------------------------------------------

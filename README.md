@@ -62,6 +62,48 @@ External sources:
 
 ---
 
+## Quick start: measurable predictions
+
+The core of the engine turns the Corpus into event counts per category over time,
+finds the cycles and trends in each one, and projects them forward. Every
+prediction can be **backtested**: the engine is trained only on data up to a
+cutoff year and asked to predict what came next, then compared with simple
+reference models (`mean`, `recent`) and a `shuffled` control that should never win.
+
+```bash
+pip install -e .
+psychohistory demo                 # synthetic corpus with known 50y and 11y cycles
+psychohistory synthetic events.json
+psychohistory backtest events.json -y 20
+psychohistory forecast events.json -y 30
+```
+
+Real events from Wikidata (wars, revolutions, crises, epidemics, earthquakes...):
+
+```bash
+pip install -e ".[connectors]"
+python scripts/fetch_wikidata_events.py events.json --from 1500 --to 2020
+psychohistory backtest events.json --bin 5 -y 25
+```
+
+From Python:
+
+```python
+from psychohistory.engine import PsychohistoryEngine
+
+engine = PsychohistoryEngine(db_url="sqlite:///:memory:")
+engine.ingest_events(events)                       # list of dicts
+result = engine.backtest(horizon_years=20)
+print(result.skill, result.verdict())
+forecast = engine.forecast(horizon_years=30, train_until_year=1990)
+```
+
+> `engine.predict()` (QAOA trajectories and Seldon crises) is still experimental:
+> its trajectories are not yet derived from the Corpus. Quantum models will be
+> added as alternatives that must beat the classical ones in the same backtest.
+
+---
+
 ## Quantum physics in the system
 
 The quantum component is not decorative — it is integrated into four fundamental aspects of the analysis:
