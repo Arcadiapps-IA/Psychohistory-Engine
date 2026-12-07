@@ -10,10 +10,10 @@ Hosting le reenvía todo lo que va a `/api/**`. Los análisis se guardan en
 1. Proyecto de Firebase en el plan **Blaze** (Cloud Run lo requiere).
 2. Herramientas: `gcloud` y `firebase-tools` (`npm i -g firebase-tools`).
 3. Activar Firestore en la consola de Firebase (modo nativo, región `eur3` o `europe-west1`).
-4. Poner el ID del proyecto en `.firebaserc` (sustituir `YOUR_FIREBASE_PROJECT_ID`).
+4. El ID del proyecto (`psychohistory-engine`) ya está en `.firebaserc`.
 
 ```bash
-export PROJECT_ID=tu-proyecto
+export PROJECT_ID=psychohistory-engine
 gcloud auth login
 gcloud config set project $PROJECT_ID
 gcloud services enable run.googleapis.com cloudbuild.googleapis.com \
