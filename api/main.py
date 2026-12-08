@@ -37,6 +37,7 @@ from psychohistory.forecasting import MODEL_NAMES
 
 from api.auth import User, current_user, free_analyses
 from api.store import get_store
+from api.messages import lang, msg
 
 app = FastAPI(title="Psychohistory Engine API", version="0.2.0")
 
@@ -45,18 +46,18 @@ _wikidata_cache: dict[str, tuple[float, wikidata.WikidataDownload]] = {}
 _wikidata_lock = threading.Lock()
 
 
-def _load_synthetic() -> tuple[list[dict], dict]:
+def _load_synthetic(lang_code: str = "es") -> tuple[list[dict], dict]:
     return synthetic_events(), {"source": "synthetic"}
 
 
-def _load_wikidata() -> tuple[list[dict], dict]:
+def _load_wikidata(lang_code: str = "es") -> tuple[list[dict], dict]:
     """Real events from Wikidata, 1500-2020, cached for a day per instance."""
     with _wikidata_lock:  # one download at a time; others wait for the cache
         hit = _wikidata_cache.get("default")
         if hit is None or time.time() - hit[0] > WIKIDATA_TTL_SECONDS:
             dl = wikidata.fetch_events(1500, 2020)
             if not dl.events:
-                raise HTTPException(502, "Wikidata no devolvió eventos; prueba más tarde.")
+                raise HTTPException(502, msg("wikidata_empty", lang_code))
             hit = (time.time(), dl)
             _wikidata_cache["default"] = hit
     fetched_at, dl = hit
@@ -76,6 +77,9 @@ DATASETS = {
         "name": "Sintético con ciclos conocidos",
         "description": "Militar cada 50 años, económico cada 11, político con tendencia; "
                        "social, cultural y natural son ruido. Sirve para comprobar el motor.",
+        "name_en": "Synthetic with known cycles",
+        "description_en": "Military every 50 years, economic every 11, political with a trend; "
+                          "social, cultural and natural are noise. Used to check the engine.",
         "loader": _load_synthetic,
     },
     "wikidata": {
@@ -83,6 +87,10 @@ DATASETS = {
         "description": "Guerras, batallas, revoluciones, golpes de Estado, tratados, revueltas, "
                        "huelgas, crisis económicas, hambrunas, terremotos y epidemias de Wikidata. "
                        "La primera carga tarda uno o dos minutos. Mejor con intervalos de 5 años.",
+        "name_en": "Wikidata: real events 1500–2020",
+        "description_en": "Wars, battles, revolutions, coups, treaties, rebellions, strikes, "
+                          "economic crises, famines, earthquakes and epidemics from Wikidata. "
+                          "The first load takes one or two minutes. Best with 5-year bins.",
         "loader": _load_wikidata,
     },
 }
@@ -100,24 +108,24 @@ class AnalyzeRequest(BaseModel):
     title: str | None = None
 
 
-def _run(req: AnalyzeRequest) -> dict:
+def _run(req: AnalyzeRequest, lang_code: str = "es") -> dict:
     if req.model not in MODEL_NAMES:
-        raise HTTPException(422, f"model must be one of {MODEL_NAMES}")
+        raise HTTPException(422, msg("unknown_model", lang_code, models=", ".join(MODEL_NAMES)))
     if req.dataset:
         if req.dataset not in DATASETS:
-            raise HTTPException(404, f"Unknown dataset {req.dataset!r}")
-        events, source = DATASETS[req.dataset]["loader"]()
+            raise HTTPException(404, msg("unknown_dataset", lang_code, name=req.dataset))
+        events, source = DATASETS[req.dataset]["loader"](lang_code)
     elif req.events:
         events, source = req.events, {"source": "upload"}
     else:
-        raise HTTPException(422, "Provide either 'dataset' or 'events'.")
+        raise HTTPException(422, msg("no_input", lang_code))
     if len(events) > MAX_EVENTS:
-        raise HTTPException(413, f"At most {MAX_EVENTS} events per analysis.")
+        raise HTTPException(413, msg("too_many", lang_code, n=MAX_EVENTS))
 
     engine = PsychohistoryEngine(db_url="sqlite:///:memory:")
     ingest = engine.ingest_events(events)
     if ingest.accepted == 0:
-        raise HTTPException(422, "No valid events (each needs 'date' and 'description').")
+        raise HTTPException(422, msg("no_valid_events", lang_code))
 
     result: dict = {
         "ingested": ingest.accepted,
@@ -171,9 +179,10 @@ def health() -> dict:
 
 
 @app.get("/api/datasets")
-def datasets() -> list[dict]:
+def datasets(lang_code: str = Depends(lang)) -> list[dict]:
+    sfx = "_en" if lang_code == "en" else ""
     return [
-        {"id": k, "name": v["name"], "description": v["description"]}
+        {"id": k, "name": v["name" + sfx], "description": v["description" + sfx]}
         for k, v in DATASETS.items()
     ]
 
@@ -193,14 +202,15 @@ def me(user: User = Depends(current_user)) -> dict:
 
 
 @app.post("/api/analyze")
-def analyze(req: AnalyzeRequest, user: User = Depends(current_user)) -> dict:
+def analyze(req: AnalyzeRequest, user: User = Depends(current_user),
+            lang_code: str = Depends(lang)) -> dict:
     store = get_store()
     doc = store.get_user(user.uid) or store.touch_user(user)
     quota = _quota(user, doc)
     if quota["remaining"] == 0:
         raise HTTPException(
-            403, f"Has usado tu análisis gratuito ({quota['used']} de {quota['limit']}).")
-    result = _run(req)
+            403, msg("quota_used", lang_code, used=quota["used"], limit=quota["limit"]))
+    result = _run(req, lang_code)
     analysis = {
         "id": uuid.uuid4().hex,
         "owner_uid": user.uid,
@@ -222,17 +232,19 @@ def list_analyses(limit: int = 20, user: User = Depends(current_user)) -> list[d
 
 
 @app.get("/api/analyses/{analysis_id}")
-def get_analysis(analysis_id: str, user: User = Depends(current_user)) -> dict:
+def get_analysis(analysis_id: str, user: User = Depends(current_user),
+                 lang_code: str = Depends(lang)) -> dict:
     analysis = get_store().get(analysis_id)
     if analysis is None or (not user.is_admin and analysis.get("owner_uid") != user.uid):
-        raise HTTPException(404, "Analysis not found")
+        raise HTTPException(404, msg("not_found", lang_code))
     return analysis
 
 
 @app.get("/api/admin/users")
-def admin_users(user: User = Depends(current_user)) -> list[dict]:
+def admin_users(user: User = Depends(current_user),
+                lang_code: str = Depends(lang)) -> list[dict]:
     if not user.is_admin:
-        raise HTTPException(403, "Solo para administradores.")
+        raise HTTPException(403, msg("admin_only", lang_code))
     return get_store().list_users()
 
 

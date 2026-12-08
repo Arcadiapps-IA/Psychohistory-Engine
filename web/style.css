@@ -136,3 +136,13 @@ ul.plain { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.7; }
 .login-card { max-width: 480px; background: #fff; border: 1px solid var(--border); border-radius: 16px; padding: 40px; display: flex; flex-direction: column; gap: 16px; }
 .brand-dark span { color: var(--ink); }
 .login-card h1 { font-size: 28px; }
+
+/* language switch */
+.side-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.lang-switch { display: inline-flex; border: 1px solid #3a3d44; border-radius: 999px; overflow: hidden; }
+.lang-switch button { all: unset; cursor: pointer; padding: 3px 10px; font-size: 12px; font-weight: 600; color: #b7bac0; }
+.lang-switch button[aria-pressed="true"] { background: #fff; color: #15171b; }
+.lang-switch button:focus-visible { outline: 2px solid #5aa2f0; outline-offset: -2px; }
+.lang-switch.lang-light { align-self: flex-start; border-color: var(--border); }
+.lang-switch.lang-light button { color: var(--muted, #5b6068); }
+.lang-switch.lang-light button[aria-pressed="true"] { background: #15171b; color: #fff; }

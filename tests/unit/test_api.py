@@ -136,3 +136,27 @@ def test_admin_emails_env(monkeypatch):
         "user_id": "u2", "email": "c@d.e", "email_verified": False})
     with pytest.raises(Exception):
         auth.current_user("Bearer abc")
+
+
+def test_messages_follow_accept_language():
+    client = as_user(ANA)
+    r = client.post("/api/analyze", json={"dataset": "nope"}, headers={"Accept-Language": "en-GB,en;q=0.9"})
+    assert r.status_code == 404
+    assert r.json()["detail"] == "Unknown dataset: nope."
+    r = client.post("/api/analyze", json={"dataset": "nope"}, headers={"Accept-Language": "es"})
+    assert r.json()["detail"] == "Conjunto de datos desconocido: nope."
+    names = {d["id"]: d["name"] for d in client.get("/api/datasets", headers={"Accept-Language": "en"}).json()}
+    assert names["synthetic"] == "Synthetic with known cycles"
+
+
+def test_pick_lang_defaults_to_spanish():
+    from api.messages import pick_lang
+    assert pick_lang(None) == "es"
+    assert pick_lang("fr-FR,fr;q=0.9,en;q=0.8") == "en"
+    assert pick_lang("es-ES") == "es"
+
+
+def test_sign_in_message_in_english():
+    r = as_user(None).get("/api/me", headers={"Accept-Language": "en"})
+    assert r.status_code == 401
+    assert r.json()["detail"] == "Sign in with Google."
