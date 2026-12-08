@@ -1,55 +1,47 @@
 "use strict";
 
+// Texts live in i18n.js: t("key", {vars}), LANG, setLang(), applyStaticTexts().
+
 // ------------------------------------------------------------------ setup
 
 const API = window.PSYCHOHISTORY_API || "/api";
 const $ = (id) => document.getElementById(id);
 const view = () => $("view");
 
-const CAT_ES = {
-  POLITICAL: "Política", ECONOMIC: "Economía", SOCIAL: "Sociedad",
-  MILITARY: "Militar", CULTURAL: "Cultura", NATURAL: "Naturaleza",
-};
-const CAT_DESC = {
-  POLITICAL: "Revoluciones, golpes de Estado y tratados",
-  ECONOMIC: "Crisis económicas y financieras, hambrunas",
-  SOCIAL: "Revueltas, manifestaciones y huelgas",
-  MILITARY: "Guerras, batallas y asedios",
-  CULTURAL: "Eventos culturales",
-  NATURAL: "Terremotos, desastres naturales y epidemias",
-};
-const MODEL_ES = {
-  mean: "Media histórica (referencia)",
-  recent: "Media reciente (referencia)",
-  trend: "Tendencia lineal",
-  cycles: "Ciclos + tendencia (clásico)",
-  quantum: "Kernel cuántico + tendencia (simulador)",
-  shuffled: "Control desordenado",
-};
-const SOURCE_ES = { synthetic: "Sintético", wikidata: "Wikidata", upload: "Subido" };
-
 const state = {
   me: null,          // /api/me
-  datasets: [],
   current: null,     // last opened analysis
   form: { source: "synthetic", model: "cycles" },
   devMode: false,
 };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const pct = (x) => `${x >= 0 ? "+" : "−"}${Math.abs(x * 100).toFixed(1).replace(".", ",")}%`;
-const num = (x, d = 2) => Number(x).toFixed(d).replace(".", ",");
-const fmtDate = (iso) => new Date(iso).toLocaleString("es-ES", { dateStyle: "medium", timeStyle: "short" });
+const locale = () => LOCALE[LANG];
+const num = (x, d = 2) => Number(x).toLocaleString(locale(), { minimumFractionDigits: d, maximumFractionDigits: d });
+const int = (x) => Number(x).toLocaleString(locale());
+const pct = (x) => `${x >= 0 ? "+" : "−"}${num(Math.abs(x * 100), 1)}%`;
+const fmtDate = (iso) => new Date(iso).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });
+const catName = (c) => t(`cat.${c}`);
+const yearsLabel = (n) => t("years", { n });
 
 function verdictInfo(v) {
-  if (!v) return { cls: "none", text: "Sin backtest" };
-  if (v.startsWith("signal")) return { cls: "ok", text: "Hay señal" };
-  if (v.startsWith("weak signal")) return { cls: "weak", text: "Señal débil" };
-  if (v.startsWith("no signal")) return { cls: "none", text: "Sin señal" };
-  if (v.startsWith("warning")) return { cls: "weak", text: "Evaluación no fiable" };
+  if (!v) return { cls: "none", text: t("verdict.noBacktest") };
+  if (v.startsWith("signal")) return { cls: "ok", text: t("verdict.ok") };
+  if (v.startsWith("weak signal")) return { cls: "weak", text: t("verdict.weak") };
+  if (v.startsWith("no signal")) return { cls: "none", text: t("verdict.none") };
+  if (v.startsWith("warning")) return { cls: "weak", text: t("verdict.warning") };
   return { cls: "none", text: v };
 }
-const badge = (v, extra = "") => { const i = verdictInfo(v); return `<span class="badge ${i.cls}">${esc(i.text)}${extra}</span>`; };
+const badge = (v) => { const i = verdictInfo(v); return `<span class="badge ${i.cls}">${esc(i.text)}</span>`; };
+
+// Titles of analyses of built-in datasets are rebuilt in the current language
+// from their parameters; uploaded files keep their file name.
+function titleOf(a) {
+  const p = a.params || {};
+  if (!p.dataset) return a.title || t("ds.upload");
+  const name = t(`ds.${p.dataset}`);
+  return p.train_until_year ? t("title.hidden", { name, year: p.train_until_year }) : name;
+}
 
 // ------------------------------------------------------------------ auth
 
@@ -61,9 +53,9 @@ async function token() {
 }
 
 async function api(path, opts = {}) {
-  const t = await token();
-  const headers = { ...(opts.headers || {}) };
-  if (t) headers.Authorization = `Bearer ${t}`;
+  const t0 = await token();
+  const headers = { "Accept-Language": LANG, ...(opts.headers || {}) };
+  if (t0) headers.Authorization = `Bearer ${t0}`;
   const res = await fetch(API + path, { ...opts, headers });
   if (!res.ok) {
     let msg = res.statusText;
@@ -86,27 +78,38 @@ async function enterApp() {
   $("login").hidden = true;
   $("app").hidden = false;
   renderMe();
-  if (!state.datasets.length) state.datasets = await api("/datasets");
   route();
 }
 
 function renderMe() {
   const me = state.me;
+  if (!me) return;
   $("me-name").textContent = me.name || me.email;
   const q = me.quota;
-  $("me-quota").textContent = q.limit === null ? "Administrador · sin límite"
-    : `${q.remaining} de ${q.limit} análisis gratuito${q.limit === 1 ? "" : "s"} disponible${q.remaining === 1 ? "" : "s"}`;
+  $("me-quota").textContent = q.limit === null ? t("quota.admin") : t("quota.left", q);
   $("me-pic").hidden = !me.picture;
   if (me.picture) $("me-pic").src = me.picture;
   $("nav-users").hidden = !me.is_admin;
   $("logout").hidden = state.devMode;
 }
 
+function initLangSwitch() {
+  applyStaticTexts();
+  for (const b of document.querySelectorAll("[data-lang]")) {
+    b.addEventListener("click", () => {
+      if (b.dataset.lang === LANG) return;
+      setLang(b.dataset.lang);
+      renderMe();
+      route();
+    });
+  }
+}
+
 function initAuth() {
   if (!window.firebase || !firebase.apps || !firebase.apps.length) {
     // Local development (no Firebase Hosting): backend must run with AUTH_DISABLED=1.
     state.devMode = true;
-    enterApp().catch((e) => showLogin(`No se pudo conectar con el servidor: ${e.message}`));
+    enterApp().catch((e) => showLogin(t("login.noServer", { msg: e.message })));
     return;
   }
   auth = firebase.auth();
@@ -115,13 +118,13 @@ function initAuth() {
     try {
       await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider());
     } catch (e) {
-      $("login-error").textContent = e.code === "auth/popup-closed-by-user" ? "" : `No se pudo iniciar sesión: ${e.message}`;
+      $("login-error").textContent = e.code === "auth/popup-closed-by-user" ? "" : t("login.failed", { msg: e.message });
     }
   });
   $("logout").addEventListener("click", () => auth.signOut());
   auth.onAuthStateChanged((user) => {
     if (!user) { showLogin(); return; }
-    enterApp().catch((e) => showLogin(e.status === 401 || e.status === 403 ? e.message : `Error: ${e.message}`));
+    enterApp().catch((e) => showLogin(e.status === 401 || e.status === 403 ? e.message : t("error", { msg: e.message })));
   });
 }
 
@@ -146,7 +149,7 @@ function route() {
   }
   hideTip();
   Promise.resolve(fn(...args.map(decodeURIComponent))).catch((e) => {
-    view().innerHTML = `<p class="error">Error: ${esc(e.message)}</p>`;
+    view().innerHTML = `<p class="error">${esc(t("error", { msg: e.message }))}</p>`;
   });
   view().focus({ preventScroll: true });
   window.scrollTo(0, 0);
@@ -159,70 +162,69 @@ async function loadAnalysis(id) {
   return state.current;
 }
 
-// ------------------------------------------------------------------ 1 · Nuevo análisis
+// ------------------------------------------------------------------ 1 · New analysis
 
 function renderNew() {
   const q = state.me.quota;
   const blocked = q.remaining === 0;
   const f = state.form;
-  const ds = Object.fromEntries(state.datasets.map((d) => [d.id, d]));
   view().innerHTML = `
     <header class="head"><div>
-      <h1>Nuevo análisis</h1>
-      <p class="muted">Elige unos datos, el horizonte y desde qué año ocultar la historia. El motor busca ciclos y tendencias, predice y comprueba si acierta mejor que una referencia simple.</p>
+      <h1>${t("new.title")}</h1>
+      <p class="muted">${t("new.lead")}</p>
     </div></header>
-    ${blocked ? `<p class="notice">Ya has usado tu análisis gratuito. Puedes seguir consultando tus resultados en la <a href="#/biblioteca">Biblioteca</a>.</p>` : ""}
+    ${blocked ? `<p class="notice">${t("quota.used")}</p>` : ""}
     <form id="new-form" class="grid" style="gap:28px">
       <section class="grid" style="gap:14px" aria-labelledby="s1">
-        <h2 id="s1" class="section-label">1 · Datos</h2>
+        <h2 id="s1" class="section-label">${t("new.data")}</h2>
         <div class="grid g3">
           <button type="button" class="source" data-source="synthetic" aria-pressed="${f.source === "synthetic"}">
-            <strong>Sintético de prueba</strong>
-            <span>${esc(ds.synthetic?.description || "")}</span>
-            <em>5.347 eventos · 1500–2000</em>
+            <strong>${t("new.synthetic.title")}</strong>
+            <span>${t("new.synthetic.desc")}</span>
+            <em>${t("new.synthetic.meta")}</em>
           </button>
           <button type="button" class="source" data-source="wikidata" aria-pressed="${f.source === "wikidata"}">
-            <strong>Wikidata, eventos reales</strong>
-            <span>Guerras, revoluciones, tratados, crisis, hambrunas, terremotos y epidemias, con fecha y país.</span>
-            <em>1500–2020 · la primera carga tarda 1–2 min</em>
+            <strong>${t("new.wikidata.title")}</strong>
+            <span>${t("new.wikidata.desc")}</span>
+            <em>${t("new.wikidata.meta")}</em>
           </button>
           <button type="button" class="source" data-source="upload" aria-pressed="${f.source === "upload"}">
-            <strong>Subir mis eventos</strong>
-            <span>Archivo JSON: una lista de eventos con <code>date</code>, <code>description</code> y <code>category</code>.</span>
-            <em>${f.file ? esc(f.file.name) : "Elige un archivo"}</em>
+            <strong>${t("new.upload.title")}</strong>
+            <span>${t("new.upload.desc")}</span>
+            <em>${f.file ? esc(f.file.name) : t("new.upload.pick")}</em>
           </button>
         </div>
         <input type="file" id="file" accept=".json,application/json" hidden>
       </section>
       <section class="grid" style="gap:14px" aria-labelledby="s2">
-        <h2 id="s2" class="section-label">2 · Parámetros</h2>
+        <h2 id="s2" class="section-label">${t("new.params")}</h2>
         <div class="card grid g3" style="display:grid">
-          <label class="field">Horizonte de predicción (años)
+          <label class="field">${t("new.horizon")}
             <input type="number" id="horizon" min="1" max="200" value="${f.horizon || 30}">
-            <small>Cuántos años hacia delante.</small>
+            <small>${t("new.horizon.hint")}</small>
           </label>
-          <label class="field">Agrupar por
-            <select id="bin">${[1, 5, 10].map((b) => `<option value="${b}" ${(f.bin || (f.source === "wikidata" ? 5 : 1)) === b ? "selected" : ""}>${b} año${b > 1 ? "s" : ""}</option>`).join("")}</select>
-            <small>Con datos reales, 5 años suaviza el ruido.</small>
+          <label class="field">${t("new.bin")}
+            <select id="bin">${[1, 5, 10].map((b) => `<option value="${b}" ${(f.bin || (f.source === "wikidata" ? 5 : 1)) === b ? "selected" : ""}>${yearsLabel(b)}</option>`).join("")}</select>
+            <small>${t("new.bin.hint")}</small>
           </label>
-          <label class="field">Ocultar la historia después de
-            <input type="number" id="until" placeholder="Opcional, p. ej. 1950" value="${f.until ?? 1950}">
-            <small>Para ver la predicción frente a lo que pasó. Déjalo vacío para predecir el futuro.</small>
+          <label class="field">${t("new.until")}
+            <input type="number" id="until" placeholder="${esc(t("new.until.placeholder"))}" value="${f.until ?? 1950}">
+            <small>${t("new.until.hint")}</small>
           </label>
         </div>
       </section>
       <section class="grid" style="gap:14px" aria-labelledby="s3">
-        <h2 id="s3" class="section-label">3 · Motor</h2>
-        <div class="pills" role="group" aria-label="Motor de cálculo">
-          <button type="button" class="pill" data-model="cycles" aria-pressed="${f.model === "cycles"}">Clásico</button>
-          <button type="button" class="pill" data-model="quantum" aria-pressed="${f.model === "quantum"}">Simulador cuántico</button>
-          <button type="button" class="pill" disabled aria-pressed="false">IBM Quantum (próximamente)</button>
+        <h2 id="s3" class="section-label">${t("new.engine")}</h2>
+        <div class="pills" role="group" aria-label="${esc(t("new.engine.label"))}">
+          <button type="button" class="pill" data-model="cycles" aria-pressed="${f.model === "cycles"}">${t("new.engine.classic")}</button>
+          <button type="button" class="pill" data-model="quantum" aria-pressed="${f.model === "quantum"}">${t("new.engine.quantum")}</button>
+          <button type="button" class="pill" disabled aria-pressed="false">${t("new.engine.ibm")}</button>
         </div>
-        <p class="hint">Todos los modelos compiten en el mismo backtest. El motor elegido es el que dibuja el pronóstico.</p>
+        <p class="hint">${t("new.engine.hint")}</p>
       </section>
       <div class="actions">
-        <button type="submit" id="run" class="btn btn-primary btn-lg" ${blocked ? "disabled" : ""}>Analizar</button>
-        <span id="status" class="hint" role="status">${q.limit === null ? "" : `Te queda${q.remaining === 1 ? "" : "n"} ${q.remaining} análisis.`}</span>
+        <button type="submit" id="run" class="btn btn-primary btn-lg" ${blocked ? "disabled" : ""}>${t("new.run")}</button>
+        <span id="status" class="hint" role="status">${q.limit === null ? "" : t("quota.status", q)}</span>
       </div>
     </form>`;
 
@@ -250,18 +252,17 @@ function renderNew() {
     const body = { horizon_years: f.horizon, bin_years: f.bin, model: f.model };
     if (f.until !== "") body.train_until_year = f.until;
     if (f.source === "upload") {
-      if (!f.file) { $("status").textContent = "Elige un archivo JSON."; return; }
+      if (!f.file) { $("status").textContent = t("new.needFile"); return; }
       try {
         const data = JSON.parse(await f.file.text());
         body.events = Array.isArray(data) ? data : data.events;
-      } catch (_) { $("status").textContent = "El archivo no es un JSON válido."; return; }
+      } catch (_) { $("status").textContent = t("new.badJson"); return; }
       body.title = f.file.name;
     } else {
       body.dataset = f.source;
     }
-    if (body.train_until_year) body.title = `${body.title || ds[f.source]?.name || "Análisis"}, historia oculta desde ${body.train_until_year}`;
     $("run").disabled = true;
-    $("status").textContent = f.source === "wikidata" ? "Descargando eventos de Wikidata y analizando… (1–2 min)" : "Analizando…";
+    $("status").textContent = f.source === "wikidata" ? t("new.runningWikidata") : t("new.running");
     try {
       const a = await api("/analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       state.current = a;
@@ -269,32 +270,32 @@ function renderNew() {
       renderMe();
       location.hash = `#/resultados/${a.id}`;
     } catch (e) {
-      $("status").textContent = `Error: ${e.message}`;
+      $("status").textContent = t("error", { msg: e.message });
       $("run").disabled = false;
     }
   });
 }
 
-// ------------------------------------------------------------------ 2 · Resultados
+// ------------------------------------------------------------------ 2 · Results
 
 async function renderResults(id) {
   if (!id) {
     if (state.current) { location.replace(`#/resultados/${state.current.id}`); return; }
     const items = await api("/analyses?limit=1");
     if (items.length) { location.replace(`#/resultados/${items[0].id}`); return; }
-    view().innerHTML = `<h1>Resultados</h1><p class="empty">Aún no hay análisis. <a href="#/nuevo">Haz el primero</a>.</p>`;
+    view().innerHTML = `<h1>${t("res.title")}</h1><p class="empty">${t("res.empty")}</p>`;
     return;
   }
-  view().innerHTML = `<p class="hint">Cargando…</p>`;
+  view().innerHTML = `<p class="hint">${t("loading")}</p>`;
   const a = await loadAnalysis(id);
   const r = a.result, bt = r.backtest || {}, fc = r.forecast;
   const p = a.params || {};
   const meta = [
-    `${r.ingested.toLocaleString("es-ES")} eventos`,
-    `${fc.history_start_year}–${fc.forecast_start_year - 1}`,
-    `horizonte ${p.horizon_years} años`,
-    `intervalos de ${fc.bin_years} año${fc.bin_years > 1 ? "s" : ""}`,
-    p.model === "quantum" ? "simulador cuántico" : "motor clásico",
+    t("events", { n: int(r.ingested) }),
+    t("res.meta.span", { from: fc.history_start_year, to: fc.forecast_start_year - 1 }),
+    t("res.meta.horizon", { n: p.horizon_years }),
+    t("res.meta.bins", { n: fc.bin_years }),
+    p.model === "quantum" ? t("res.meta.quantum") : t("res.meta.classic"),
   ].join(" · ");
 
   const hasBt = !bt.error && bt.skill;
@@ -304,46 +305,46 @@ async function renderResults(id) {
   view().innerHTML = `
     <header class="head">
       <div>
-        <a href="#/biblioteca">‹ Biblioteca</a>
-        <h1>${esc(a.title)}</h1>
+        <a href="#/biblioteca">${t("back.library")}</a>
+        <h1>${esc(titleOf(a))}</h1>
         <p class="muted">${esc(meta)}</p>
       </div>
       <div class="actions">
-        <button type="button" class="btn" id="csv">Exportar CSV</button>
-        <button type="button" class="btn" id="copy">Copiar enlace</button>
+        <button type="button" class="btn" id="csv">${t("res.csv")}</button>
+        <button type="button" class="btn" id="copy">${t("res.copy")}</button>
       </div>
     </header>
     <div class="grid g3">
       <section class="card">
-        <span class="tile-label">Mejora frente a la referencia</span>
+        <span class="tile-label">${t("res.skill")}</span>
         <span class="tile-value">${hasBt ? pct(bt.skill.cycles) : "–"}</span>
         ${hasBt ? badge(bt.verdict) : ""}
-        <p class="hint">${hasBt ? verdictText(bt) : `No se pudo hacer el backtest: ${esc(bt.error || "")}`}</p>
+        <p class="hint">${hasBt ? verdictText(bt) : esc(t("res.noBacktest", { msg: bt.error || "" }))}</p>
       </section>
       <section class="card span2">
-        <h2>Mejora por categoría</h2>
-        <p class="hint">Error del modelo de ciclos frente a la mejor referencia, en el backtest. A la derecha es mejor.</p>
+        <h2>${t("res.byCat")}</h2>
+        <p class="hint">${t("res.byCat.hint")}</p>
         ${skillCat.map(([cat, s]) => `
-          <a class="bar-row" href="#/categoria/${a.id}/${cat}" style="color:inherit;text-decoration:none" data-tip="${esc(CAT_ES[cat])}: ${pct(s)}">
-            <span>${esc(CAT_ES[cat] || cat)}</span>
+          <a class="bar-row" href="#/categoria/${a.id}/${cat}" style="color:inherit;text-decoration:none" data-tip="${esc(catName(cat))}: ${pct(s)}">
+            <span>${esc(catName(cat))}</span>
             <span class="bar-track"><span class="bar-zero"></span><span class="bar ${s >= 0 ? "pos" : "neg"}" style="width:${(Math.abs(s) / maxAbs) * 50}%"></span></span>
             <span class="bar-val">${pct(s)}</span>
-          </a>`).join("") || `<p class="empty">Sin datos de backtest.</p>`}
+          </a>`).join("") || `<p class="empty">${t("res.noBtData")}</p>`}
       </section>
     </div>
     <section class="card">
-      <h2>Ciclos detectados</h2>
+      <h2>${t("res.cycles")}</h2>
       ${cyclesTable(fc.cycles, a.id)}
     </section>
     <section class="card">
-      <div class="head" style="align-items:baseline"><h2>Eventos por categoría</h2>${legend(Array.isArray(fc.actual))}</div>
+      <div class="head" style="align-items:baseline"><h2>${t("res.series")}</h2>${legend(Array.isArray(fc.actual))}</div>
       <div class="multiples" id="multiples"></div>
-      <p class="hint">Pulsa una categoría para ver su detalle.</p>
+      <p class="hint">${t("res.series.hint")}</p>
     </section>
     <section class="card">
-      <h2>Comparación de modelos</h2>
-      ${hasBt ? `<p class="hint">Entrenado solo hasta cada año de corte (${bt.cutoff_years.join(", ")}) y evaluado en los ${bt.horizon_years} años siguientes, que el modelo no había visto. Error medio absoluto en eventos por intervalo.</p>
-      ${modelsTable(bt)}` : `<p class="empty">Sin backtest.</p>`}
+      <h2>${t("res.models")}</h2>
+      ${hasBt ? `<p class="hint">${t("res.models.hint", { cutoffs: bt.cutoff_years.join(", "), n: bt.horizon_years })}</p>
+      ${modelsTable(bt)}` : `<p class="empty">${t("res.noBt")}</p>`}
     </section>`;
 
   for (const el of view().querySelectorAll("[data-tip]")) {
@@ -355,45 +356,45 @@ async function renderResults(id) {
     const el = document.createElement("a");
     el.className = "panel chart";
     el.href = `#/categoria/${a.id}/${cat}`;
-    el.innerHTML = `<strong>${esc(CAT_ES[cat] || cat)}</strong>`;
+    el.innerHTML = `<strong>${esc(catName(cat))}</strong>`;
     el.appendChild(lineChart(seriesFor(fc, j, showBins), { w: 360, h: 130, split: fc.forecast_start_year }));
     $("multiples").appendChild(el);
   });
   $("csv").addEventListener("click", () => downloadCsv(a));
   $("copy").addEventListener("click", async () => {
     await navigator.clipboard.writeText(location.href);
-    $("copy").textContent = "Enlace copiado";
+    $("copy").textContent = t("res.copied");
   });
 }
 
 function verdictText(bt) {
-  const q = bt.skill.quantum;
-  const qs = q === undefined ? "" : ` El simulador cuántico logra ${pct(q)}.`;
-  if (bt.leakage > 0.05) return "El control desordenado gana: la evaluación no es fiable con estos datos.";
-  if (bt.verdict.startsWith("no signal")) return `Los ciclos no predicen mejor que la media histórica con estos datos.${qs}`;
-  return `Los ciclos predicen mejor que la media histórica en el backtest. El control desordenado no gana (${pct(bt.skill.shuffled)}), así que la evaluación es fiable.${qs}`;
+  const qv = bt.skill.quantum;
+  const q = qv === undefined ? "" : t("res.v.quantum", { pct: pct(qv) });
+  if (bt.leakage > 0.05) return t("res.v.leak");
+  if (bt.verdict.startsWith("no signal")) return t("res.v.none", { q });
+  return t("res.v.ok", { pct: pct(bt.skill.shuffled), q });
 }
 
 function cyclesTable(cycles, id) {
-  if (!cycles.length) return `<p class="empty">No hay ciclos que superen la validación.</p>`;
-  return `<div class="scroll"><table><thead><tr><th>Categoría</th><th class="num">Periodo</th><th class="num">Amplitud</th><th class="num">Variación explicada</th></tr></thead><tbody>${
-    cycles.map((c) => `<tr><td><a href="#/categoria/${id}/${c.category}">${esc(CAT_ES[c.category] || c.category)}</a></td>
-      <td class="num">${num(c.period_years, 1)} años</td><td class="num">±${num(c.amplitude)} eventos</td>
+  if (!cycles.length) return `<p class="empty">${t("cyc.none")}</p>`;
+  return `<div class="scroll"><table><thead><tr><th>${t("cyc.cat")}</th><th class="num">${t("cyc.period")}</th><th class="num">${t("cyc.amp")}</th><th class="num">${t("cyc.var")}</th></tr></thead><tbody>${
+    cycles.map((c) => `<tr><td><a href="#/categoria/${id}/${c.category}">${esc(catName(c.category))}</a></td>
+      <td class="num">${t("yearsShort", { n: num(c.period_years, 1) })}</td><td class="num">${t("eventsPm", { n: num(c.amplitude) })}</td>
       <td class="num">${Math.round(c.variance_explained * 100)}%</td></tr>`).join("")}</tbody></table></div>`;
 }
 
 function modelsTable(bt) {
-  return `<div class="scroll"><table><thead><tr><th>Modelo</th><th class="num">Error medio</th><th class="num">Mejora</th></tr></thead><tbody>${
-    Object.keys(bt.mae).map((m) => `<tr class="${m === "cycles" ? "strong" : ""}"><td>${esc(MODEL_ES[m] || m)}</td>
+  return `<div class="scroll"><table><thead><tr><th>${t("mt.model")}</th><th class="num">${t("mt.mae")}</th><th class="num">${t("mt.skill")}</th></tr></thead><tbody>${
+    Object.keys(bt.mae).map((m) => `<tr class="${m === "cycles" ? "strong" : ""}"><td>${esc(t(`model.${m}`))}</td>
       <td class="num">${num(bt.mae[m], 3)}</td><td class="num">${pct(bt.skill[m])}</td></tr>`).join("")}</tbody></table></div>`;
 }
 
 function legend(hasActual, band = false) {
   return `<div class="legend">
-    <span style="--c:var(--series-1)">Historia</span>
-    ${hasActual ? `<span style="--c:var(--series-3)">Lo que pasó</span>` : ""}
-    <span class="dashed" style="--c:var(--series-2)">Pronóstico</span>
-    ${band ? `<span class="band" style="--c:var(--series-2)">Margen de error del backtest</span>` : ""}
+    <span style="--c:var(--series-1)">${t("lg.history")}</span>
+    ${hasActual ? `<span style="--c:var(--series-3)">${t("lg.actual")}</span>` : ""}
+    <span class="dashed" style="--c:var(--series-2)">${t("lg.forecast")}</span>
+    ${band ? `<span class="band" style="--c:var(--series-2)">${t("lg.band")}</span>` : ""}
   </div>`;
 }
 
@@ -401,32 +402,33 @@ function seriesFor(fc, j, showBins) {
   const yearOf = (i) => fc.history_start_year + i * fc.bin_years;
   const start = Math.max(0, fc.history.length - showBins);
   const f0 = fc.forecast_start_year;
-  const out = [{ key: "Historia", color: "--series-1", pts: [] }];
+  const out = [{ key: t("lg.history"), color: "--series-1", pts: [] }];
   for (let i = start; i < fc.history.length; i++) out[0].pts.push([yearOf(i), fc.history[i][j]]);
-  if (Array.isArray(fc.actual)) out.push({ key: "Lo que pasó", color: "--series-3", pts: fc.actual.map((row, k) => [f0 + k * fc.bin_years, row[j]]) });
-  out.push({ key: "Pronóstico", color: "--series-2", dashed: true, pts: fc.forecast.map((row, k) => [f0 + k * fc.bin_years, row[j]]) });
+  if (Array.isArray(fc.actual)) out.push({ key: t("lg.actual"), color: "--series-3", pts: fc.actual.map((row, k) => [f0 + k * fc.bin_years, row[j]]) });
+  out.push({ key: t("lg.forecast"), color: "--series-2", dashed: true, pts: fc.forecast.map((row, k) => [f0 + k * fc.bin_years, row[j]]) });
   return out;
 }
 
 function downloadCsv(a) {
   const fc = a.result.forecast;
-  const rows = [["año", "tipo", ...fc.categories]];
-  fc.history.forEach((r, i) => rows.push([fc.history_start_year + i * fc.bin_years, "historia", ...r]));
-  fc.forecast.forEach((r, i) => rows.push([fc.forecast_start_year + i * fc.bin_years, "pronóstico", ...r.map((v) => v.toFixed(3))]));
-  (fc.actual || []).forEach((r, i) => rows.push([fc.forecast_start_year + i * fc.bin_years, "lo que pasó", ...r]));
-  const blob = new Blob([rows.map((r) => r.join(",")).join("\n")], { type: "text/csv" });
+  const csvCell = (s) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+  const rows = [[t("csv.year"), t("csv.type"), ...fc.categories]];
+  fc.history.forEach((r, i) => rows.push([fc.history_start_year + i * fc.bin_years, t("lg.history"), ...r]));
+  fc.forecast.forEach((r, i) => rows.push([fc.forecast_start_year + i * fc.bin_years, t("lg.forecast"), ...r.map((v) => v.toFixed(3))]));
+  (fc.actual || []).forEach((r, i) => rows.push([fc.forecast_start_year + i * fc.bin_years, t("lg.actual"), ...r]));
+  const blob = new Blob([rows.map((r) => r.map((c) => csvCell(String(c))).join(",")).join("\n")], { type: "text/csv" });
   const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `psychohistory-${a.id}.csv` });
   link.click();
   URL.revokeObjectURL(link.href);
 }
 
-// ------------------------------------------------------------------ 3 · Detalle de categoría
+// ------------------------------------------------------------------ 3 · Category detail
 
 async function renderCategory(id, cat) {
   const a = await loadAnalysis(id);
   const r = a.result, bt = r.backtest || {}, fc = r.forecast;
   const j = fc.categories.indexOf(cat);
-  if (j < 0) throw new Error("Categoría desconocida");
+  if (j < 0) throw new Error(t("cat.unknown"));
   const cycles = fc.cycles.filter((c) => c.category === cat);
   const skill = bt.skill_by_category ? bt.skill_by_category[cat] : null;
   const main = cycles[0];
@@ -437,43 +439,43 @@ async function renderCategory(id, cat) {
 
   view().innerHTML = `
     <header class="head"><div>
-      <a href="#/resultados/${a.id}">‹ Resultados del análisis</a>
-      <h1>${esc(CAT_ES[cat] || cat)}</h1>
-      <p class="muted">${esc(CAT_DESC[cat] || "")} · eventos por intervalo de ${fc.bin_years} año${fc.bin_years > 1 ? "s" : ""}</p>
+      <a href="#/resultados/${a.id}">${t("back.results")}</a>
+      <h1>${esc(catName(cat))}</h1>
+      <p class="muted">${esc(t(`catDesc.${cat}`))} · ${t("cat.perBin", { n: fc.bin_years })}</p>
     </div></header>
     <div class="grid g4">
-      <div class="card"><span class="tile-label">Mejora en backtest</span><span class="stat-value">${skill === null || skill === undefined ? "–" : pct(skill)}</span></div>
-      <div class="card"><span class="tile-label">Ciclo dominante</span><span class="stat-value">${main ? `${num(main.period_years, 0)} años` : "Ninguno"}</span></div>
-      <div class="card"><span class="tile-label">Variación que explica</span><span class="stat-value">${main ? `${Math.round(main.variance_explained * 100)}%` : "–"}</span></div>
-      <div class="card"><span class="tile-label">Pico del pronóstico</span><span class="stat-value">${peak}</span></div>
+      <div class="card"><span class="tile-label">${t("cat.skill")}</span><span class="stat-value">${skill === null || skill === undefined ? "–" : pct(skill)}</span></div>
+      <div class="card"><span class="tile-label">${t("cat.cycle")}</span><span class="stat-value">${main ? t("yearsShort", { n: num(main.period_years, 0) }) : t("cat.cycle.none")}</span></div>
+      <div class="card"><span class="tile-label">${t("cat.var")}</span><span class="stat-value">${main ? `${Math.round(main.variance_explained * 100)}%` : "–"}</span></div>
+      <div class="card"><span class="tile-label">${t("cat.peak")}</span><span class="stat-value">${peak}</span></div>
     </div>
     <section class="card chart">
-      <div class="head" style="align-items:baseline"><h2>Historia, lo que pasó y pronóstico</h2>${legend(Array.isArray(fc.actual), true)}</div>
+      <div class="head" style="align-items:baseline"><h2>${t("cat.chart")}</h2>${legend(Array.isArray(fc.actual), true)}</div>
       <div id="big"></div>
     </section>
     <div class="grid g2">
       <section class="card">
-        <h2>Por qué predice esto</h2>
-        <p style="margin:0;font-size:14px">El pronóstico suma piezas aprendidas solo con datos anteriores a ${fc.forecast_start_year}:</p>
+        <h2>${t("cat.why")}</h2>
+        <p style="margin:0;font-size:14px">${t("cat.why.lead", { year: fc.forecast_start_year })}</p>
         <ul class="plain">
-          <li>Un nivel medio de unos ${num(meanRate, 1)} eventos por intervalo, con su tendencia lineal.</li>
-          ${cycles.map((c) => `<li>Un ciclo de ${num(c.period_years, 1)} años de ±${num(c.amplitude)} eventos, que explica el ${Math.round(c.variance_explained * 100)}% de la variación.</li>`).join("") || "<li>Ningún ciclo: los que aparecían no mejoraban la predicción en los datos reservados.</li>"}
+          <li>${t("cat.why.level", { n: num(meanRate, 1) })}</li>
+          ${cycles.map((c) => `<li>${t("cat.why.cycle", { period: num(c.period_years, 1), amp: num(c.amplitude), var: Math.round(c.variance_explained * 100) })}</li>`).join("") || `<li>${t("cat.why.noCycle")}</li>`}
         </ul>
-        <p class="hint">Un ciclo solo se acepta si reduce el error en datos reservados al menos un 5%.</p>
+        <p class="hint">${t("cat.why.rule")}</p>
       </section>
       <section class="card">
-        <h2>Fuente de los datos</h2>
+        <h2>${t("cat.source")}</h2>
         ${sourceBlock(r.source)}
       </section>
     </div>`;
   const band = bandFor(fc, j, bt);
-  $("big").appendChild(lineChart(series, { w: 1000, h: 300, split: fc.forecast_start_year, band, label: `Pronóstico desde ${fc.forecast_start_year}` }));
+  $("big").appendChild(lineChart(series, { w: 1000, h: 300, split: fc.forecast_start_year, band, label: t("cat.chart.split", { year: fc.forecast_start_year }) }));
 }
 
 function peakInForecast(fc, j) {
   // Year with the most events in the forecast window (flat forecast: no peak).
   const vals = fc.forecast.map((row) => row[j]);
-  if (!vals.length || Math.max(...vals) - Math.min(...vals) < 0.05) return "Sin pico";
+  if (!vals.length || Math.max(...vals) - Math.min(...vals) < 0.05) return t("cat.peak.none");
   const k = vals.indexOf(Math.max(...vals));
   return String(fc.forecast_start_year + k * fc.bin_years);
 }
@@ -485,47 +487,55 @@ function bandFor(fc, j, bt) {
   return fc.forecast.map((row, k) => [fc.forecast_start_year + k * fc.bin_years, Math.max(0, row[j] - err), row[j] + err]);
 }
 
-function sourceBlock(src) {
-  if (!src) return `<p class="empty">Sin información de la fuente.</p>`;
-  if (src.source === "wikidata") {
-    const rows = Object.entries(src.rows_by_class || {}).map(([k, n]) => `<tr><td>${esc(k)}</td><td class="num">${n.toLocaleString("es-ES")}</td></tr>`).join("");
-    return `<p class="hint">Descargado de Wikidata el ${fmtDate(src.fetched_at)}.${src.failed_classes?.length ? ` Clases que fallaron: ${esc(src.failed_classes.join(", "))}.` : ""}</p>
-      <div class="scroll"><table><thead><tr><th>Clase de Wikidata</th><th class="num">Filas</th></tr></thead><tbody>${rows}</tbody></table></div>`;
-  }
-  if (src.source === "synthetic") return `<p style="margin:0;font-size:14px">Corpus sintético con ciclos conocidos: militar cada 50 años, económico cada 11, político con tendencia y el resto puro ruido. Sirve para comprobar que el motor encuentra lo que hay y nada más.</p>`;
-  return `<p style="margin:0;font-size:14px">Eventos subidos por el usuario.</p>`;
+// "Q198 (MILITARY)" -> "Q198 · war (Military)"
+function wikidataClassLabel(k) {
+  const m = /^(Q\d+)\s*\((\w+)\)$/.exec(k);
+  if (!m) return k;
+  const name = t(`wd.${m[1]}`);
+  return `${m[1]} · ${name === `wd.${m[1]}` ? "" : name} (${catName(m[2])})`;
 }
 
-// ------------------------------------------------------------------ 4 · Biblioteca
+function sourceBlock(src) {
+  if (!src) return `<p class="empty">${t("src.none")}</p>`;
+  if (src.source === "wikidata") {
+    const rows = Object.entries(src.rows_by_class || {}).map(([k, n]) => `<tr><td>${esc(wikidataClassLabel(k))}</td><td class="num">${int(n)}</td></tr>`).join("");
+    return `<p class="hint">${esc(t("src.wikidata", { date: fmtDate(src.fetched_at) }))}${src.failed_classes?.length ? esc(t("src.failed", { list: src.failed_classes.join(", ") })) : ""}</p>
+      <div class="scroll"><table><thead><tr><th>${t("src.class")}</th><th class="num">${t("src.rows")}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  }
+  if (src.source === "synthetic") return `<p style="margin:0;font-size:14px">${t("src.synthetic")}</p>`;
+  return `<p style="margin:0;font-size:14px">${t("src.upload")}</p>`;
+}
+
+// ------------------------------------------------------------------ 4 · Library
 
 async function renderLibrary() {
   view().innerHTML = `
     <header class="head">
-      <div><h1>Biblioteca</h1><p class="muted">${state.me.is_admin ? "Todos los análisis de todos los usuarios." : "Tus análisis guardados, con sus datos, parámetros y resultados."}</p></div>
-      ${state.me.quota.remaining === 0 ? "" : `<a class="btn btn-primary" href="#/nuevo">Nuevo análisis</a>`}
+      <div><h1>${t("lib.title")}</h1><p class="muted">${state.me.is_admin ? t("lib.lead.admin") : t("lib.lead")}</p></div>
+      ${state.me.quota.remaining === 0 ? "" : `<a class="btn btn-primary" href="#/nuevo">${t("nav.new")}</a>`}
     </header>
     <div class="actions">
-      <label class="field" style="flex:1 1 280px">Buscar<input type="search" id="q" placeholder="Título o fuente"></label>
-      <label class="field">Fuente<select id="fs"><option value="">Todas</option><option value="synthetic">Sintético</option><option value="wikidata">Wikidata</option><option value="upload">Subidos</option></select></label>
-      <label class="field">Veredicto<select id="fv"><option value="">Todos</option><option value="ok">Hay señal</option><option value="weak">Señal débil</option><option value="none">Sin señal</option></select></label>
+      <label class="field" style="flex:1 1 280px">${t("lib.search")}<input type="search" id="q" placeholder="${esc(t("lib.search.placeholder"))}"></label>
+      <label class="field">${t("lib.source")}<select id="fs"><option value="">${t("lib.all.f")}</option><option value="synthetic">${t("source.synthetic")}</option><option value="wikidata">${t("source.wikidata")}</option><option value="upload">${t("lib.uploads")}</option></select></label>
+      <label class="field">${t("lib.verdict")}<select id="fv"><option value="">${t("lib.all.m")}</option><option value="ok">${t("verdict.ok")}</option><option value="weak">${t("verdict.weak")}</option><option value="none">${t("verdict.none")}</option></select></label>
     </div>
-    <section class="card" style="padding:8px 12px"><div class="scroll" id="lib"><p class="hint">Cargando…</p></div></section>`;
+    <section class="card" style="padding:8px 12px"><div class="scroll" id="lib"><p class="hint">${t("loading")}</p></div></section>`;
   const items = await api("/analyses?limit=100");
   const draw = () => {
     const q = $("q").value.toLowerCase(), fs = $("fs").value, fv = $("fv").value;
-    const rows = items.filter((a) => (!q || `${a.title} ${a.source} ${a.owner_email}`.toLowerCase().includes(q))
+    const rows = items.filter((a) => (!q || `${titleOf(a)} ${a.title} ${a.source} ${t(`source.${a.source}`)} ${a.owner_email}`.toLowerCase().includes(q))
       && (!fs || a.source === fs) && (!fv || verdictInfo(a.verdict).cls === fv));
-    $("lib").innerHTML = rows.length ? `<table><thead><tr><th>Análisis</th><th>Fuente</th>${state.me.is_admin ? "<th>Usuario</th>" : ""}<th>Fecha</th><th class="num">Eventos</th><th>Veredicto</th></tr></thead><tbody>${
-      rows.map((a) => `<tr><td><a href="#/resultados/${a.id}">${esc(a.title)}</a></td><td>${esc(SOURCE_ES[a.source] || a.source || "–")}</td>
+    $("lib").innerHTML = rows.length ? `<table><thead><tr><th>${t("lib.analysis")}</th><th>${t("lib.source")}</th>${state.me.is_admin ? `<th>${t("lib.user")}</th>` : ""}<th>${t("lib.date")}</th><th class="num">${t("lib.events")}</th><th>${t("lib.verdict")}</th></tr></thead><tbody>${
+      rows.map((a) => `<tr><td><a href="#/resultados/${a.id}">${esc(titleOf(a))}</a></td><td>${esc(a.source ? t(`source.${a.source}`) : "–")}</td>
         ${state.me.is_admin ? `<td>${esc(a.owner_email || "–")}</td>` : ""}
-        <td style="white-space:nowrap">${fmtDate(a.created_at)}</td><td class="num">${(a.ingested || 0).toLocaleString("es-ES")}</td><td>${badge(a.verdict)}</td></tr>`).join("")
-    }</tbody></table>` : `<p class="empty" style="padding:12px">${items.length ? "Ningún análisis coincide con los filtros." : "Todavía no hay análisis."}</p>`;
+        <td style="white-space:nowrap">${fmtDate(a.created_at)}</td><td class="num">${int(a.ingested || 0)}</td><td>${badge(a.verdict)}</td></tr>`).join("")
+    }</tbody></table>` : `<p class="empty" style="padding:12px">${items.length ? t("lib.noMatch") : t("lib.empty")}</p>`;
   };
   for (const id of ["q", "fs", "fv"]) $(id).addEventListener("input", draw);
   draw();
 }
 
-// ------------------------------------------------------------------ 5 · Laboratorio cuántico
+// ------------------------------------------------------------------ 5 · Quantum lab
 
 async function renderQuantum() {
   let a = state.current;
@@ -538,59 +548,59 @@ async function renderQuantum() {
   const vsClassic = duel ? 1 - bt.mae.quantum / bt.mae.cycles : null;
   view().innerHTML = `
     <header class="head"><div>
-      <h1>Laboratorio cuántico</h1>
-      <p class="muted">Aquí los modelos cuánticos compiten con el clásico en el mismo backtest. Un modelo cuántico solo pasa a producción si predice mejor; si no, el laboratorio lo muestra igual.</p>
+      <h1>${t("q.title")}</h1>
+      <p class="muted">${t("q.lead")}</p>
     </div></header>
     <div class="grid g3">
       <section class="card">
-        <h2>Conexión con IBM Quantum</h2>
-        <span class="badge none">Sin conectar</span>
-        <p class="hint">La ejecución en hardware real de IBM llegará más adelante. El token se guardará en Secret Manager de Google Cloud; la web nunca lo verá.</p>
+        <h2>${t("q.ibm")}</h2>
+        <span class="badge none">${t("q.ibm.off")}</span>
+        <p class="hint">${t("q.ibm.hint")}</p>
       </section>
       <section class="card">
-        <h2>Dónde se ejecuta</h2>
-        <p style="margin:0;font-size:14px"><strong>Simulador exacto</strong> del circuito, en el servidor. Gratis y en segundos.</p>
-        <p class="hint">El hardware real añade ruido y cola; se usará para la ejecución final, no para cada prueba.</p>
+        <h2>${t("q.where")}</h2>
+        <p style="margin:0;font-size:14px">${t("q.where.text")}</p>
+        <p class="hint">${t("q.where.hint")}</p>
       </section>
       <section class="card">
-        <h2>Circuito</h2>
+        <h2>${t("q.circuit")}</h2>
         <dl class="facts">
-          <dt>Qubits</dt><dd>1 por ciclo detectado (máx. 4)</dd>
-          <dt>Capas</dt><dd>2 (rotaciones RY + anillo de CNOT)</dd>
-          <dt>Kernel</dt><dd>Fidelidad |⟨ψ(t)|ψ(t′)⟩|²</dd>
-          <dt>Modelo</dt><dd>Regresión ridge sobre el kernel</dd>
+          <dt>${t("q.qubits")}</dt><dd>${t("q.qubits.v")}</dd>
+          <dt>${t("q.layers")}</dt><dd>${t("q.layers.v")}</dd>
+          <dt>${t("q.kernel")}</dt><dd>${t("q.kernel.v")}</dd>
+          <dt>${t("q.model")}</dt><dd>${t("q.model.v")}</dd>
         </dl>
       </section>
     </div>
     <section class="card">
-      <div class="head" style="align-items:baseline"><h2>Duelo en el backtest: clásico frente a cuántico</h2>
-        ${a ? `<a href="#/resultados/${a.id}">${esc(a.title)}</a>` : ""}</div>
-      ${duel ? `<div class="scroll"><table><thead><tr><th>Modelo</th><th>Dónde</th><th class="num">Error medio</th><th class="num">Mejora vs. referencia</th><th class="num">Mejora vs. clásico</th></tr></thead><tbody>
-        <tr><td>Media histórica (referencia)</td><td>CPU</td><td class="num">${num(bt.mae.mean, 3)}</td><td class="num">${pct(bt.skill.mean)}</td><td class="num">—</td></tr>
-        <tr class="strong"><td>Ciclos + tendencia (clásico)</td><td>CPU</td><td class="num">${num(bt.mae.cycles, 3)}</td><td class="num">${pct(bt.skill.cycles)}</td><td class="num">${pct(0)}</td></tr>
-        <tr><td>Kernel cuántico + tendencia</td><td>Simulador</td><td class="num">${num(bt.mae.quantum, 3)}</td><td class="num">${pct(bt.skill.quantum)}</td><td class="num">${pct(vsClassic)}</td></tr>
-        <tr><td>Kernel cuántico + tendencia</td><td>IBM Quantum</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+      <div class="head" style="align-items:baseline"><h2>${t("q.duel")}</h2>
+        ${a ? `<a href="#/resultados/${a.id}">${esc(titleOf(a))}</a>` : ""}</div>
+      ${duel ? `<div class="scroll"><table><thead><tr><th>${t("mt.model")}</th><th>${t("q.th.where")}</th><th class="num">${t("mt.mae")}</th><th class="num">${t("q.th.vsRef")}</th><th class="num">${t("q.th.vsClassic")}</th></tr></thead><tbody>
+        <tr><td>${t("model.mean")}</td><td>CPU</td><td class="num">${num(bt.mae.mean, 3)}</td><td class="num">${pct(bt.skill.mean)}</td><td class="num">—</td></tr>
+        <tr class="strong"><td>${t("model.cycles")}</td><td>CPU</td><td class="num">${num(bt.mae.cycles, 3)}</td><td class="num">${pct(bt.skill.cycles)}</td><td class="num">${pct(0)}</td></tr>
+        <tr><td>${t("q.row.quantum")}</td><td>${t("q.sim")}</td><td class="num">${num(bt.mae.quantum, 3)}</td><td class="num">${pct(bt.skill.quantum)}</td><td class="num">${pct(vsClassic)}</td></tr>
+        <tr><td>${t("q.row.quantum")}</td><td>IBM Quantum</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
       </tbody></table></div>
-      <p class="hint">${vsClassic >= 0 ? "El cuántico gana al clásico en este análisis." : "El clásico gana en este análisis: el cuántico no pasa a producción."} Mismos cortes, horizonte y datos para todos los modelos.</p>`
-      : `<p class="empty">${a ? "Este análisis se hizo antes de que existiera el modelo cuántico." : "Haz un análisis para ver el duelo."}</p>`}
+      <p class="hint">${vsClassic >= 0 ? t("q.win") : t("q.lose")}${t("q.same")}</p>`
+      : `<p class="empty">${a ? t("q.old") : t("q.none")}</p>`}
     </section>
     <section class="card">
-      <h2>Trabajos en IBM Quantum</h2>
-      <p class="empty">Todavía no hay trabajos en hardware real.</p>
+      <h2>${t("q.jobs")}</h2>
+      <p class="empty">${t("q.jobs.none")}</p>
     </section>`;
 }
 
-// ------------------------------------------------------------------ Usuarios (admin)
+// ------------------------------------------------------------------ Users (admin)
 
 async function renderUsers() {
   if (!state.me.is_admin) { location.replace("#/nuevo"); return; }
-  view().innerHTML = `<header class="head"><div><h1>Usuarios</h1><p class="muted">Quién ha entrado en la app y cuántos análisis ha hecho.</p></div></header>
-    <section class="card" style="padding:8px 12px"><div class="scroll" id="users"><p class="hint">Cargando…</p></div></section>`;
+  view().innerHTML = `<header class="head"><div><h1>${t("u.title")}</h1><p class="muted">${t("u.lead")}</p></div></header>
+    <section class="card" style="padding:8px 12px"><div class="scroll" id="users"><p class="hint">${t("loading")}</p></div></section>`;
   const users = await api("/admin/users");
-  $("users").innerHTML = users.length ? `<table><thead><tr><th>Usuario</th><th>Email</th><th>Primera visita</th><th>Última visita</th><th class="num">Visitas</th><th class="num">Análisis</th></tr></thead><tbody>${
+  $("users").innerHTML = users.length ? `<table><thead><tr><th>${t("u.user")}</th><th>${t("u.email")}</th><th>${t("u.first")}</th><th>${t("u.last")}</th><th class="num">${t("u.visits")}</th><th class="num">${t("u.analyses")}</th></tr></thead><tbody>${
     users.map((u) => `<tr><td>${esc(u.name || "–")}</td><td>${esc(u.email)}</td><td style="white-space:nowrap">${fmtDate(u.first_seen)}</td>
-      <td style="white-space:nowrap">${fmtDate(u.last_seen)}</td><td class="num">${u.visits}</td><td class="num">${u.analyses}</td></tr>`).join("")
-  }</tbody></table>` : `<p class="empty" style="padding:12px">Nadie ha entrado todavía.</p>`;
+      <td style="white-space:nowrap">${fmtDate(u.last_seen)}</td><td class="num">${int(u.visits)}</td><td class="num">${int(u.analyses)}</td></tr>`).join("")
+  }</tbody></table>` : `<p class="empty" style="padding:12px">${t("u.empty")}</p>`;
 }
 
 // ------------------------------------------------------------------ charts
@@ -661,4 +671,5 @@ function showTip(e, html) {
 }
 function hideTip() { $("tooltip").hidden = true; }
 
+initLangSwitch();
 initAuth();

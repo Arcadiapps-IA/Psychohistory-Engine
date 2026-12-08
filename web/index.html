@@ -20,39 +20,44 @@
         <svg width="36" height="36" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="12" fill="none" stroke="#1d6fd1" stroke-width="2"></circle><path d="M4 18 C 9 8, 14 22, 24 10" fill="none" stroke="#e8661f" stroke-width="2"></path></svg>
         <span>Psychohistory Engine</span>
       </div>
-      <h1>Busca ciclos en la historia y comprueba si predicen</h1>
-      <p class="muted">El motor aprende ciclos y tendencias de eventos históricos, predice los años siguientes y mide si acierta mejor que una referencia simple.</p>
-      <button type="button" id="google-login" class="btn btn-primary btn-lg">Entrar con Google</button>
-      <p class="hint">Cada cuenta puede hacer un análisis gratuito.</p>
+      <h1 data-i18n="login.title"></h1>
+      <p class="muted" data-i18n="login.lead"></p>
+      <button type="button" id="google-login" class="btn btn-primary btn-lg" data-i18n="login.button"></button>
+      <p class="hint" data-i18n="login.free"></p>
+      <div class="lang-switch lang-light" role="group" data-i18n-aria="lang.switch"><button type="button" data-lang="es">ES</button><button type="button" data-lang="en">EN</button></div>
       <p id="login-error" class="error" role="alert"></p>
     </div>
   </div>
 
   <div id="app" class="shell" hidden>
-    <nav class="side" aria-label="Principal">
+    <nav class="side" data-i18n-aria="nav.label">
       <div class="brand">
         <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="12" fill="none" stroke="#5aa2f0" stroke-width="2"></circle><path d="M4 18 C 9 8, 14 22, 24 10" fill="none" stroke="#f47230" stroke-width="2"></path></svg>
         <span>Psychohistory<br>Engine</span>
       </div>
       <div class="nav-links">
-        <a href="#/nuevo" data-nav="nuevo">Nuevo análisis</a>
-        <a href="#/resultados" data-nav="resultados">Resultados</a>
-        <a href="#/biblioteca" data-nav="biblioteca">Biblioteca</a>
-        <a href="#/cuantico" data-nav="cuantico">Laboratorio cuántico</a>
-        <a href="#/usuarios" data-nav="usuarios" id="nav-users" hidden>Usuarios</a>
+        <a href="#/nuevo" data-nav="nuevo" data-i18n="nav.new"></a>
+        <a href="#/resultados" data-nav="resultados" data-i18n="nav.results"></a>
+        <a href="#/biblioteca" data-nav="biblioteca" data-i18n="nav.library"></a>
+        <a href="#/cuantico" data-nav="cuantico" data-i18n="nav.quantum"></a>
+        <a href="#/usuarios" data-nav="usuarios" id="nav-users" data-i18n="nav.users" hidden></a>
       </div>
       <div class="side-foot">
         <div class="who">
           <img id="me-pic" alt="" width="32" height="32" referrerpolicy="no-referrer" hidden>
           <div><div id="me-name"></div><div id="me-quota" class="side-muted"></div></div>
         </div>
-        <button type="button" id="logout" class="btn-link">Cerrar sesión</button>
+        <div class="side-row">
+          <button type="button" id="logout" class="btn-link" data-i18n="logout"></button>
+          <div class="lang-switch" role="group" data-i18n-aria="lang.switch"><button type="button" data-lang="es">ES</button><button type="button" data-lang="en">EN</button></div>
+        </div>
       </div>
     </nav>
     <main id="view" class="content" tabindex="-1"></main>
   </div>
   <div id="tooltip" class="tooltip" hidden></div>
 </div>
+<script src="i18n.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

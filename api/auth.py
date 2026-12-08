@@ -21,6 +21,8 @@ from functools import lru_cache
 
 from fastapi import Header, HTTPException
 
+from api.messages import msg, pick_lang
+
 
 @dataclass
 class User:
@@ -57,19 +59,23 @@ def verify_token(token: str) -> dict:
     return id_token.verify_firebase_token(token, _request(), audience=project_id())
 
 
-def current_user(authorization: str | None = Header(default=None)) -> User:
+def current_user(
+    authorization: str | None = Header(default=None),
+    accept_language: str | None = Header(default=None),
+) -> User:
     """FastAPI dependency: the signed-in user, or 401."""
+    lang = pick_lang(accept_language if isinstance(accept_language, str) else None)
     if os.environ.get("AUTH_DISABLED") == "1":
         return User(uid="dev", email="dev@localhost", name="Dev", picture=None, is_admin=True)
     if not authorization or not authorization.lower().startswith("bearer "):
-        raise HTTPException(401, "Inicia sesión con Google.")
+        raise HTTPException(401, msg("login_required", lang))
     try:
         claims = verify_token(authorization.split(" ", 1)[1].strip())
     except Exception as exc:  # noqa: BLE001 - any verification failure is a 401
-        raise HTTPException(401, "Sesión no válida; vuelve a iniciar sesión.") from exc
+        raise HTTPException(401, msg("session_invalid", lang)) from exc
     email = (claims.get("email") or "").lower()
     if not email or not claims.get("email_verified", False):
-        raise HTTPException(403, "La cuenta de Google no tiene un email verificado.")
+        raise HTTPException(403, msg("email_unverified", lang))
     return User(
         uid=claims["user_id"] if "user_id" in claims else claims["sub"],
         email=email,

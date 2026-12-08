@@ -76,7 +76,8 @@ shown in the app.
 * **Quantum lab**: the circuit used by the quantum model and how it compares.
 * **Users** (admin only): who has signed in, visits and analyses.
 
-Sign-in is with Google. Each account gets one free analysis; admins
+The interface is in Spanish and English (switch in the sidebar or on the sign-in
+screen; it starts in the browser language). Sign-in is with Google. Each account gets one free analysis; admins
 (configured with the `ADMIN_EMAILS` environment variable) have no limit.
 
 ### Architecture
@@ -233,7 +234,7 @@ desordenado que nunca debería ganar, para ver cuándo hay señal y cuándo no.
 * **Resultado actual** (corpus sintético, horizonte de 30 años): ciclos **+12,0 %**,
   cuántico +9,4 %, control −1,3 %.
 * **Web**: nuevo análisis, resultados, detalle por categoría, biblioteca,
-  laboratorio cuántico y usuarios (solo administrador). Login con Google y un
+  laboratorio cuántico y usuarios (solo administrador), en español o inglés. Login con Google y un
   análisis gratuito por cuenta.
 * **Despliegue**: Firebase Hosting + Cloud Run + Firestore, ver [DEPLOY.md](DEPLOY.md).
 
